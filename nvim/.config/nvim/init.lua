@@ -226,12 +226,68 @@ require("lazy").setup({
     "airblade/vim-gitgutter",
     init = function()
       vim.g.gitgutter_highlight_linenrs = 1
+      vim.g.gitgutter_highlight_lines = 1
     end,
     config = function()
       vim.o.number = true
-      vim.api.nvim_set_hl(0, "GitGutterAddLineNr", { link = "GitGutterAdd" })
-      vim.api.nvim_set_hl(0, "GitGutterChangeLineNr", { link = "GitGutterChange" })
-      vim.api.nvim_set_hl(0, "GitGutterDeleteLineNr", { link = "GitGutterDelete" })
+
+      -- Faint line backgrounds for added/changed/deleted lines: a small amount
+      -- of tint mixed into the actual background, so it adapts to dark/light
+      -- and to transparent colorschemes (falls back to the terminal bg).
+      local function blend(a, b, amount)
+        local r = 0
+        for shift = 16, 0, -8 do
+          local ca = bit.band(bit.rshift(a, shift), 0xff)
+          local cb = bit.band(bit.rshift(b, shift), 0xff)
+          r = bit.bor(r, bit.lshift(math.floor(ca + (cb - ca) * amount + 0.5), shift))
+        end
+        return r
+      end
+      local term_bg = nil
+
+      local function set_hls()
+        vim.api.nvim_set_hl(0, "GitGutterAddLineNr", { link = "GitGutterAdd" })
+        vim.api.nvim_set_hl(0, "GitGutterChangeLineNr", { link = "GitGutterChange" })
+        vim.api.nvim_set_hl(0, "GitGutterDeleteLineNr", { link = "GitGutterDelete" })
+        vim.api.nvim_set_hl(0, "GitGutterChangeDeleteLineNr", { link = "GitGutterChangeDelete" })
+
+        local light = vim.o.background == 'light'
+        local bg = vim.api.nvim_get_hl(0, { name = 'Normal', link = false }).bg
+          or term_bg or (light and 0xffffff or 0x1c1c1c)
+        local amt = light and 0.10 or 0.07
+        local add, change, delete = 0x40c057, 0x4c9aff, 0xff5c5c
+        vim.api.nvim_set_hl(0, "GitGutterAddLine", { bg = blend(bg, add, amt) })
+        vim.api.nvim_set_hl(0, "GitGutterChangeLine", { bg = blend(bg, change, amt) })
+        vim.api.nvim_set_hl(0, "GitGutterDeleteLine", { bg = blend(bg, delete, amt) })
+        vim.api.nvim_set_hl(0, "GitGutterChangeDeleteLine", { bg = blend(bg, blend(change, delete, 0.5), amt) })
+      end
+
+      local function query_term_bg()
+        if #vim.api.nvim_list_uis() == 0 then return end
+        vim.api.nvim_create_autocmd('TermResponse', {
+          callback = function(ev)
+            local seq = ev.data and ev.data.sequence or vim.v.termresponse
+            local r, g, b = seq:match('^\27%]11;rgb:(%x+)/(%x+)/(%x+)')
+            if not r then return end -- not ours, keep listening
+            local function c(h) return math.floor(tonumber(h, 16) / (16 ^ #h - 1) * 255 + 0.5) end
+            term_bg = c(r) * 0x10000 + c(g) * 0x100 + c(b)
+            set_hls()
+            return true
+          end,
+        })
+        io.stdout:write('\27]11;?\27\\')
+      end
+
+      set_hls()
+      query_term_bg()
+      vim.api.nvim_create_autocmd({ 'ColorScheme', 'OptionSet' }, {
+        pattern = { '*', 'background' },
+        callback = function(ev)
+          if ev.event == 'OptionSet' and ev.match ~= 'background' then return end
+          set_hls()
+          if ev.event == 'ColorScheme' then query_term_bg() end
+        end,
+      })
     end
   },
 
