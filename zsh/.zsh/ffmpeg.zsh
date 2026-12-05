@@ -37,6 +37,17 @@ ffmpeg_hevc_nvenc() {
             "${filename}.nvenc.h265.mp4"
 }
 
+ffmpeg_hevc_nvenc_mq() {
+    filename=$(basename -- "$1")
+    filename="${filename%.*}"
+
+    ffmpeg -strict 2 -hwaccel auto  -i "$1" \
+            -c:v hevc_nvenc -rc vbr -cq 32 -qmin 14 -qmax 34 \
+            -profile:v main -pix_fmt yuv420p \
+            -b:v 0K -c:a aac -map 0 \
+            "${filename}.nvenc.h265.mq.mp4"
+}
+
 ffmpeg_hevc_nvenc_lq() {
     filename=$(basename -- "$1")
     filename="${filename%.*}"
